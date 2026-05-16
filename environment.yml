@@ -1,0 +1,39 @@
+# ESAD — lean conda environment (avoids huge conda PyTorch + Qt dependency chains)
+#
+# 1) Create base env (GDAL + NumPy 1.x + scientific stack; no PyTorch yet):
+#      conda env create -f environment.yml
+#      conda activate esad
+#
+# 2) Install CPU PyTorch (smaller than default CUDA wheels from PyPI):
+#      python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#
+# 3) Install this package + dev tools:
+#      pip install -e ".[dev]"
+#
+# If step 1 fails with errno 28 / "No space left on device":
+#      conda clean -a -y
+#   or set CONDA_PKGS_DIR to a folder on a larger drive, then retry.
+#
+# GPU: replace step 2 with the pip/conda command from https://pytorch.org/get-started/locally/
+
+name: esad
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11.*
+  - numpy>=1.26,<2
+  - gdal>=3.8,<4
+  - scipy>=1.11,<2
+  - scikit-learn>=1.3,<2
+  - matplotlib-base>=3.8,<4
+  - tqdm>=4.65
+  - joblib>=1.3
+  - pyyaml>=6.0
+  - shapely>=2.0,<3
+  - pip
+  - pip:
+      - opencv-python-headless>=4.8
+      - scikit-image>=0.22,<0.25
+      - pyod>=1.1,<2
+      - pytest>=7.4
+      - ruff>=0.1

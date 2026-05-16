@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "esad"
+version = "0.1.0"
+description = "General On-Orbit Earth Surface Anomaly Detection (ESAD)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "ESAD Research Team" }]
+keywords = ["remote-sensing", "anomaly-detection", "earth-observation", "sam"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3",
+]
+dependencies = [
+    "numpy>=1.23,<2",
+    "scikit-learn>=1.2",
+    "opencv-python>=4.8",
+    "matplotlib>=3.7",
+    "tqdm>=4.65",
+    "joblib>=1.3",
+    "pyyaml>=6.0",
+    "torch>=2.0",
+    "torchvision>=0.15",
+    "pyod>=1.1",
+    "shapely>=2.0",
+    "scikit-image>=0.21",
+]
+
+[project.optional-dependencies]
+gdal = []
+dev = ["pytest>=7.4", "ruff>=0.1"]
+
+[project.scripts]
+esad-build-priors = "esad.cli.build_priors:main"
+esad-predict = "esad.cli.predict:main"
+esad-evaluate = "esad.cli.evaluate:main"
+esad-object-eval = "esad.cli.object_eval:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["esad*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
