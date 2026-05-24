@@ -1,3 +1,183 @@
+# GOESSD — Regional On-Orbit Salinization Monitoring (Hetao)
+
+**One-page architecture + experiment matrix** — regional scope only (Hetao irrigated basin). Methodological context from Ivushkin et al. (*Remote Sensing of Environment*, 2019); **no global tiling or WoSIS-scale mapping in this phase.**
+
+---
+
+## System architecture (regional basin)
+
+```mermaid
+flowchart LR
+  subgraph ingest [Data ingest]
+    SITES["采样点.csv — SSC field sites"]
+    GLCM["Gamma_GLCM — texture matrix"]
+    S1["Sentinel-1 indices — vv/vh, Gamma0, RVI/DVI/SDI"]
+  end
+
+  subgraph epoch [Temporal regime]
+    PRE["pre.tif — dry-season / low-salinity composite"]
+    POST["post.tif — detection-time / stressed composite"]
+  end
+
+  subgraph goessd [GOESSD core]
+    ENC["Encoder: GLCM+SAR tabular OR SAM raster"]
+    PRIOR["Prior: GMM on normal sites / pre raster"]
+    SCORE["Anomaly score — site vector or pixel map"]
+  end
+
+  subgraph out [Outputs & eval]
+    MAP["Regional anomaly map"]
+    MET["Site AUROC / pixel F1"]
+    REP["reports/benchmark_table"]
+  end
+
+  SITES --> PRE
+  GLCM --> ENC
+  S1 --> ENC
+  SITES --> POST
+  PRE --> PRIOR
+  ENC --> PRIOR
+  PRIOR --> SCORE
+  POST --> SCORE
+  SCORE --> MAP
+  SCORE --> MET
+  MET --> REP
+```
+
+| Stage | Regional question | Output | Status |
+|-------|-------------------|--------|--------|
+| **Baseline regime** | What is “normal” salinity in Hetao this season? | `pre.tif`, normal-site subset | Tabular pseudo-grid ✓; Sentinel composites → |
+| **Representation** | Which surface signature best captures salinity texture? | GLCM+SAR features; optional SAM embeddings | Site-level ✓ |
+| **Prior + score** | Where do sites/pixels depart from the baseline? | Score maps, `metrics.json` | Site GMM/IForest ✓ |
+| **Regional map** | Where are anomalies spatially in the basin? | GeoTIFF anomaly layer over Hetao AOI | **Next milestone** |
+
+---
+
+## Repository map (current folders)
+
+```text
+GFSAIT competition/
+  esad/                              # SAM + GMM raster engine (optional Phase 2–3)
+    configs/tgrs_benchmark.local.yaml
+    esad/cli/  →  build_priors | predict | evaluate
+  ARCHITECTURE.md
+
+Soil Salinity Anomaly/
+  CNN_data/                          # Source: 采样点.csv, Gamma_GLCM, CNN notebooks
+  materials/
+    Global Mapping of Soil Salinity Change.pdf   # Methods context (regional adaptation)
+  research_soil_esad/                # GOESSD Hetao adapter
+    configs/
+      default.yaml                   # Hetao paths, SSC thresholds, event name
+      baselines.yaml                 # site_gmm | site_iforest | cnn_residual | esad_*
+      ablations.yaml
+    datasets/soil_salinity/
+      hetao_salinity/                # pre.tif, post.tif, label.png, sites.csv
+    docs/
+      ANOMALY_DEFINITION.md
+      GOESSD_HETAO_REGIONAL.md       # ← this document
+    experiments/
+      BASELINE_MATRIX.md
+      ABLATION_MATRIX.md
+    reports/runs/                    # Per-run metrics + benchmark_table.csv
+    research_soil_esad/
+      adapters/   tabular_to_grid.py | esad_bridge.py
+      pipelines/  prepare.py | run_experiment.py | report.py
+```
+
+---
+
+## Experiment matrix (Ivushkin PDF sections → Hetao phases)
+
+| Phase | PDF section (Ivushkin) | **Regional Hetao experiment** | Command / config | Metric |
+|:-----:|------------------------|-------------------------------|------------------|--------|
+| **0** | Data | Ingest field SSC + GLCM/SAR; define normal (SSC &lt; 4 dS/m) vs anomaly | `soil-esad-prepare` → `configs/default.yaml` | n sites, class balance |
+| **1** | Methods | Site-level unsupervised detection on tabular features | `soil-esad-run --config configs/baselines.yaml` | Site AUROC, PR-AUC, F1 |
+| **2** | Methods | Raster ESAD path on `hetao_salinity` event (SAM + GMM) | `esad_bridge` → `esad-build-priors` / `esad-predict` | Pixel F1, PR-AUC |
+| **3** | Methods | Domain encoder ablation: GLCM-only vs GLCM+SAR vs SAM | `configs/ablations.yaml` | Δ AUROC vs Phase 1 |
+| **4** | Study area / temporal | Real Sentinel-1/2 **epoch pairs** over Hetao AOI (dry vs stressed season) | New event folder `hetao_s2_<season>/` | Temporal-change AUROC |
+| **5** | Results | Basin anomaly map + agreement with field SSC at hold-out sites | Export `outputs/scores/*.tif` + site overlay | RMSE(SSC), spatial F1 |
+| **6** | Discussion | Seasonality, irrigation management, threshold sensitivity | `ablate_salinity_threshold_strict` (8 dS/m) | Robustness table |
+
+**Phase 1 (current baseline, seed 42):**
+
+| Experiment | ROC-AUC | PR-AUC | Best F1 |
+|------------|---------|--------|---------|
+| `site_iforest` | 0.587 | 0.336 | 0.429 |
+| `site_gmm` | 0.552 | 0.374 | 0.435 |
+| `cnn_residual` | 0.352 | 0.200 | 0.405 |
+
+---
+
+## Anomaly modes (Hetao)
+
+| Mode | Definition | ESAD artifact | Phase |
+|------|------------|---------------|-------|
+| Absolute severity | SSC ≥ 4.0 dS/m | `label.png`, `sites.csv` | **1** (primary now) |
+| Temporal change | Dry-season `pre` → stressed `post` | `pre.tif` / `post.tif` | **4** |
+| Embedding outlier | Low density under normal-only prior | GMM on normal subset | **1–2** |
+
+---
+
+## Data contracts (Hetao event)
+
+```text
+datasets/soil_salinity/hetao_salinity/
+  pre.tif       # Mean composite of normal (low-SSC) sites — baseline regime
+  post.tif      # All-site or stressed-season composite — detection time
+  label.png     # Binary mask: SSC ≥ threshold (default 4.0 dS/m)
+  sites.csv     # Per-site SSC, label, coordinates, feature columns
+```
+
+**Next data upgrade (Phase 4):** replace pseudo 64×64 grids with georeferenced Sentinel composites clipped to Hetao AOI (`CNN_data/` + external S1/S2 stacks).
+
+---
+
+## CLI workflow (one page)
+
+```powershell
+# Soil Salinity Anomaly / research_soil_esad
+soil-esad-prepare --config configs/default.yaml
+soil-esad-run     --config configs/baselines.yaml
+soil-esad-report  --runs-dir reports/runs
+
+# Optional — GFSAIT competition / esad (raster path)
+cd "...\GFSAIT competition\esad"
+python -m esad.cli.build_priors --config configs/hetao_salinity.local.yaml
+python -m esad.cli.predict
+python -m esad.cli.evaluate
+```
+
+---
+
+## Success criteria (regional portfolio)
+
+| Criterion | Target |
+|-----------|--------|
+| Reproducibility | Fixed seed → identical `metrics.json` |
+| Site detection | AUROC ≥ 0.60 on held-out Hetao sites |
+| Raster detection | Pixel F1 ≥ 0.50 when real masks exist |
+| Regional product | Single basin anomaly GeoTIFF + site validation overlay |
+| Encoder choice | GLCM+SAR ≥ SAM on salinity texture (ablation) |
+
+---
+
+## Manuscript outline (regional, Ivushkin-informed)
+
+| Ivushkin section | **Hetao GOESSD section** |
+|------------------|--------------------------|
+| Introduction | Irrigated-basin salinization; on-orbit anomaly monitoring rationale |
+| Study area | Hetao irrigation district, Inner Mongolia |
+| Data | ~64 SSC sites; Sentinel-1; GLCM texture |
+| Methods | Baseline regime + ESAD-style prior/scoring (not global RF) |
+| Results | Site benchmarks → basin anomaly map |
+| Discussion | Seasonality, irrigation, limits of point sampling |
+| Conclusion | Path to operational regional monitoring (no global claim) |
+
+---
+
+
+
 # ESAD — General On-Orbit Earth Surface Anomaly Detection
 
 Research package refactored from the original `ESAD` codebase. ESAD builds **SAM-based feature priors** from pre-event imagery and scores post-event images for **pixelwise anomaly detection**.
